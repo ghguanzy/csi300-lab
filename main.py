@@ -1,16 +1,40 @@
-"""运行课堂示例：只输出信号和调整金额，不模拟收益、不下单。"""
+"""运行课堂信号和独立账户示例，不连接真实交易。"""
 
 import csv
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from account import Account
+from simulation import Period, buy_and_hold, simulate
 from strategy import adjustment_amount, target_weight
+
+
+def account_example() -> None:
+    """手工指定成交，说明账户记账；这些成交并非均线策略信号。"""
+    account = Account(Decimal("10000"))
+    steps = [
+        ("initial", Decimal("10"), Decimal("0")),
+        ("buy_400", Decimal("10"), Decimal("400")),
+        ("price_11", Decimal("11"), Decimal("0")),
+        ("sell_200", Decimal("11"), Decimal("-200")),
+    ]
+    print("\nSeparate bookkeeping example: manually specified trades, NOT strategy trades.")
+    print("step          price    cash      shares    ETF_value    total_assets")
+    for label, price, change in steps:
+        account = account.trade(change, price)
+        print(
+            f"{label:<12} {price:>6.2f} {account.cash:>9.2f}"
+            f" {account.shares:>9.2f} {account.etf_value(price):>12.2f}"
+            f" {account.total_assets(price):>15.2f}"
+        )
 
 
 def main() -> None:
     sample_path = Path(__file__).resolve().parent / "data" / "sample_monthly.csv"
     prices: list[Decimal] = []
     previous_month = ""
+    periods: list[Period] = []
 
     print("Synthetic classroom data; NOT actual ETF market prices.")
     print("month     close    mean_3    target_ETF")
@@ -21,6 +45,11 @@ def main() -> None:
                 raise ValueError("Months must be unique and chronological.")
             previous_month = month
             prices.append(Decimal(row["close"]))
+            periods.append(Period(
+                date.fromisoformat(row["signal_date"]), prices[-1],
+                date.fromisoformat(row["execution_date"]),
+                Decimal(row["execution_price"]),
+            ))
 
             # 每次只传入截至当月的数据，不使用后面的月份。
             weight = target_weight(prices)
@@ -37,6 +66,44 @@ def main() -> None:
     print(f"\nAccount example: adjustment = {amount:.2f} CNY")
     print("Positive: buy; negative: sell. No fees or lot-size constraints.")
     print("Signals are known after month-end close; execution is later.")
+    account_example()
+    print("\nStrategy simulation: later execution, 100-share lots, fee rate 0.03%.")
+    print("signal_date execute_date target price  change fee    cash     shares assets   actual_weight")
+    initial = Account(Decimal("10000"))
+    strategy_records = simulate(periods, initial)
+    for record in strategy_records:
+        period, account = record.period, record.account
+        total = account.total_assets(period.execution_price)
+        actual = account.etf_value(period.execution_price) / total if total else Decimal("0")
+        target = "--" if record.weight is None else f"{record.weight:.0%}"
+        print(
+            f"{period.signal_date}  {period.execution_date} {target:>4}"
+            f" {period.execution_price:>5.2f} {record.share_change:>6.0f}"
+            f" {record.fee:>5.2f} {account.cash:>8.2f} {account.shares:>6.0f}"
+            f" {total:>8.2f} {actual:>8.2%}"
+        )
+
+    baseline_records = buy_and_hold(strategy_records, initial)
+    print("\nSame-date comparison: buy-and-hold buys once at the first strategy signal execution.")
+    print("execute_date strategy_assets hold_assets hold_shares hold_fee")
+    for strategy_row, hold_row in zip(strategy_records, baseline_records):
+        price = strategy_row.period.execution_price
+        print(
+            f"{strategy_row.period.execution_date}"
+            f" {strategy_row.account.total_assets(price):>15.2f}"
+            f" {hold_row.account.total_assets(price):>11.2f}"
+            f" {hold_row.account.shares:>11.0f} {hold_row.fee:>8.2f}"
+        )
+    print("\nmethod         final_assets total_return total_fees")
+    if strategy_records:
+        for label, records in (("strategy", strategy_records), ("buy_and_hold", baseline_records)):
+            last = records[-1]
+            total = last.account.total_assets(last.period.execution_price)
+            total_return = total / initial.cash - 1
+            fees = sum((row.fee for row in records), Decimal("0"))
+            print(f"{label:<13} {total:>12.2f} {total_return:>12.2%} {fees:>10.2f}")
+    print("Returns use ending marked-to-market assets, without final liquidation fees.")
+    print("Risk exposure differs. Sparse synthetic data cannot establish strategy superiority.")
 
 
 if __name__ == "__main__":
