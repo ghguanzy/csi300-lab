@@ -57,8 +57,9 @@ def rebalance(
     return account.trade(change, price, fee), change, fee
 
 
-def simulate(periods: list[Period], initial: Account) -> list[Record]:
-    prices: list[Decimal] = []
+def simulate(periods: list[Period], initial: Account, *, prior_closes: tuple[Decimal, ...] = ()) -> list[Record]:
+    """prior_closes 是模拟开始前已知的月末价，按时间升序提供。"""
+    prices = list(prior_closes)
     account = initial
     records: list[Record] = []
     previous_execution: date | None = None

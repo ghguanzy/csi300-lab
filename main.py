@@ -1,11 +1,13 @@
 """运行课堂信号和独立账户示例，不连接真实交易。"""
 
 import csv
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 from account import Account
+from daily import daily_values, monthly_periods
 from simulation import Period, buy_and_hold, simulate
 from strategy import adjustment_amount, target_weight
 
@@ -28,6 +30,29 @@ def account_example() -> None:
             f" {account.shares:>9.2f} {account.etf_value(price):>12.2f}"
             f" {account.total_assets(price):>15.2f}"
         )
+
+
+def dividend_example() -> None:
+    """用一笔真实分红和假设持仓展示三个日期的账户状态。"""
+    path = Path(__file__).resolve().parent / "data" / "510300_dividend_202506.json"
+    event = json.loads(path.read_text(encoding="utf-8"))
+    registered = Account(cash=Decimal("2000"), shares=Decimal("1000"))
+    eligible_shares = registered.shares
+    per_share = Decimal(event["cny_per_10_shares"]) / 10
+    ex_account = Account(
+        cash=registered.cash,
+        shares=registered.shares,
+        dividend_receivable=eligible_shares * per_share,
+    )
+    paid = ex_account.settle_dividend()
+    print("\n510300 dividend: published dates and rate, hypothetical holdings.")
+    print("event    date          shares    cash   receivable")
+    for label, day, account in (
+        ("record", event["record_date"], registered),
+        ("ex", event["ex_date"], ex_account),
+        ("payment", event["payment_date"], paid),
+    ):
+        print(f"{label:<8} {day} {account.shares:>8} {account.cash:>8.2f} {account.dividend_receivable:>10.2f}")
 
 
 def main() -> None:
@@ -104,6 +129,27 @@ def main() -> None:
             print(f"{label:<13} {total:>12.2f} {total_return:>12.2%} {fees:>10.2f}")
     print("Returns use ending marked-to-market assets, without final liquidation fees.")
     print("Risk exposure differs. Sparse synthetic data cannot establish strategy superiority.")
+    dividend_example()
+    daily_path = Path(__file__).resolve().parent / "data" / "sample_daily.csv"
+    calendar_path = daily_path.with_name("sample_trading_days.txt")
+    trading_days = [date.fromisoformat(day) for day in calendar_path.read_text().splitlines()]
+    with daily_path.open(encoding="utf-8", newline="") as file:
+        print("\nSynthetic daily rows -> completed monthly periods:")
+        rows = list(csv.DictReader(file))
+        periods = monthly_periods(rows, trading_days)
+        for period in periods:
+            print(period)
+    # 假设3、4月末已知价格为4.00和4.05，使这四天的练习覆盖一次真实的模拟调仓。
+    records = simulate(periods, initial, prior_closes=(Decimal("4.00"), Decimal("4.05")))
+    strategy = daily_values(rows, trading_days, records, initial)
+    hold = daily_values(rows, trading_days, buy_and_hold(records, initial), initial)
+    print("\nSynthetic daily close valuation (no dividends or deposits)")
+    print("date        strategy_NAV drawdown   hold_NAV drawdown")
+    for s, h in zip(strategy, hold):
+        print(f"{s.day}  {s.nav:>12.6f} {s.drawdown:>8.2%} {h.nav:>10.6f} {h.drawdown:>8.2%}")
+    if strategy:
+        print(f"Maximum close drawdown: strategy {max(v.drawdown for v in strategy):.2%}, "
+              f"buy-and-hold {max(v.drawdown for v in hold):.2%}")
 
 
 if __name__ == "__main__":

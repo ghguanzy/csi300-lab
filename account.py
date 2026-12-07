@@ -8,10 +8,12 @@ from decimal import Decimal
 class Account:
     cash: Decimal
     shares: Decimal = Decimal("0")
+    dividend_receivable: Decimal = Decimal("0")
 
     def __post_init__(self) -> None:
-        if any(not value.is_finite() or value < 0 for value in (self.cash, self.shares)):
-            raise ValueError("Cash and shares must be finite and nonnegative.")
+        for value in (self.cash, self.shares, self.dividend_receivable):
+            if not value.is_finite() or value < 0:
+                raise ValueError("Account balances must be finite and nonnegative.")
 
     def etf_value(self, price: Decimal) -> Decimal:
         if not price.is_finite() or price <= 0:
@@ -19,7 +21,15 @@ class Account:
         return self.shares * price
 
     def total_assets(self, price: Decimal) -> Decimal:
-        return self.cash + self.etf_value(price)
+        return self.cash + self.etf_value(price) + self.dividend_receivable
+
+    def settle_dividend(self) -> "Account":
+        """本课假设只有一笔待付红利，发放时全额转入现金。"""
+        return Account(
+            cash=self.cash + self.dividend_receivable,
+            shares=self.shares,
+            dividend_receivable=Decimal("0.00"),
+        )
 
     def trade(
         self, share_change: Decimal, price: Decimal, fee: Decimal = Decimal("0")
@@ -33,4 +43,5 @@ class Account:
         return Account(
             cash=self.cash - share_change * price - fee,
             shares=self.shares + share_change,
+            dividend_receivable=self.dividend_receivable,
         )

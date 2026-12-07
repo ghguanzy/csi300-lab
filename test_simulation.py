@@ -17,6 +17,17 @@ def sample_periods(last_price: str = "10.20") -> list[Period]:
 
 
 class SimulationTests(unittest.TestCase):
+    def test_dividend_survives_sale_then_moves_to_cash_once(self) -> None:
+        initial = Account(cash=D("2000"), shares=D("1000"), dividend_receivable=D("123"))
+        sold, change, fee = rebalance(initial, D("4.800"), D("0.60"))
+        self.assertEqual((change, fee), (D("-200"), D("0.29")))
+        self.assertEqual((sold.cash, sold.dividend_receivable), (D("2959.71"), D("123")))
+        paid = sold.settle_dividend()
+        self.assertEqual(paid, Account(D("3082.71"), D("800")))
+        self.assertEqual(paid.total_assets(D("4.800")), D("6922.71"))
+        self.assertEqual(paid.total_assets(D("4.800")), sold.total_assets(D("4.800")))
+        self.assertEqual(paid.settle_dividend(), paid)
+
     def test_no_signal_keeps_existing_position(self) -> None:
         account = Account(D("6000"), D("400"))
         records = simulate(sample_periods()[:2], account)
