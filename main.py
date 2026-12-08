@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from account import Account
+from returns import deposit_xirr
 from daily import daily_values, monthly_periods, recovery_report
 from simulation import Period, buy_and_hold, rebalance, simulate
 from strategy import adjustment_amount, target_weight
@@ -193,11 +194,16 @@ def main() -> None:
             profit = end.assets - total_invested
             return_on_contributions = profit / total_invested
             time_weighted_return = end.nav - 1  # 期初净值为1，后续净值已剔除入金影响。
+            contributions = [(funded[0].day, initial.cash)]
+            contributions.extend((day.day, day.deposit) for day in funded if day.deposit)
+            annual_rate = deposit_xirr(contributions, end.day, end.assets)
+            annual_text = "--" if annual_rate is None else f"{annual_rate:.2%}"
             print(f"{label} after close deposit {end.deposit:.2f}: cash {end.cash:.2f}, "
                   f"assets {end.assets:.2f}, NAV {end.nav:.6f}, drawdown {end.drawdown:.2%}")
             print(f"{label}: invested {total_invested:.2f}, profit {profit:.2f}, "
                   f"return on contributions {return_on_contributions:.2%}, "
-                  f"time-weighted return {time_weighted_return:.2%}")
+                  f"time-weighted return {time_weighted_return:.2%}, "
+                  f"annualized XIRR {annual_text} ({(end.day - funded[0].day).days} calendar days)")
     if len(trading_days) >= 2:
         deposit_purchase_example(rows, trading_days, {trading_days[-2]: Decimal("4000")})
 
