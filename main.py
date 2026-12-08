@@ -2,13 +2,14 @@
 
 import csv
 import json
+from statistics import stdev
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 from account import Account
-from daily import daily_values, monthly_periods
-from simulation import Period, buy_and_hold, simulate
+from daily import daily_values, monthly_periods, recovery_report
+from simulation import Period, buy_and_hold, rebalance, simulate
 from strategy import adjustment_amount, target_weight
 
 
@@ -53,6 +54,30 @@ def dividend_example() -> None:
         ("payment", event["payment_date"], paid),
     ):
         print(f"{label:<8} {day} {account.shares:>8} {account.cash:>8.2f} {account.dividend_receivable:>10.2f}")
+
+
+def deposit_purchase_example(rows, trading_days, deposits):
+    """独立定投账户：收盘入金，下一开市日尝试用可用现金整手买入。"""
+    if [date.fromisoformat(row["date"]) for row in rows] != trading_days:
+        raise ValueError("Daily prices must match the trading calendar.")
+    if deposits.keys() - set(trading_days) or any(
+        not amount.is_finite() or amount < 0 for amount in deposits.values()
+    ):
+        raise ValueError("Invalid deposit amount or date.")
+    account = Account(cash=Decimal("0"))
+    pending = False
+    print("\nSeparate contribution-only account (synthetic prices)")
+    for day, row in zip(trading_days, rows):
+        if pending:
+            price = Decimal(row["open"])
+            account, bought, fee = rebalance(account, price, Decimal("1"))
+            print(f"{day} open {price}: bought {bought} shares, fee {fee:.2f}, cash {account.cash:.2f}")
+        deposit = deposits.get(day, Decimal("0"))
+        pending = deposit > 0
+        if pending:
+            account = Account(cash=account.cash + deposit, shares=account.shares)
+            print(f"{day} after close: deposit {deposit:.2f}, cash {account.cash:.2f}")
+    return account
 
 
 def main() -> None:
@@ -144,12 +169,37 @@ def main() -> None:
     strategy = daily_values(rows, trading_days, records, initial)
     hold = daily_values(rows, trading_days, buy_and_hold(records, initial), initial)
     print("\nSynthetic daily close valuation (no dividends or deposits)")
-    print("date        strategy_NAV drawdown   hold_NAV drawdown")
+    print("date        strategy_NAV drawdown  return   hold_NAV drawdown  return")
     for s, h in zip(strategy, hold):
-        print(f"{s.day}  {s.nav:>12.6f} {s.drawdown:>8.2%} {h.nav:>10.6f} {h.drawdown:>8.2%}")
+        sr = "--" if s.daily_return is None else f"{s.daily_return:.2%}"
+        hr = "--" if h.daily_return is None else f"{h.daily_return:.2%}"
+        print(f"{s.day}  {s.nav:>12.6f} {s.drawdown:>8.2%} {sr:>7} "
+              f"{h.nav:>10.6f} {h.drawdown:>8.2%} {hr:>7}")
+    for label, values in (("strategy", strategy), ("buy-and-hold", hold)):
+        returns = [v.daily_return for v in values if v.daily_return is not None]
+        volatility = f"{stdev(returns):.2%}" if len(returns) >= 2 else "--"
+        print(f"{label} daily volatility ({len(returns)} returns): {volatility}")
     if strategy:
         print(f"Maximum close drawdown: strategy {max(v.drawdown for v in strategy):.2%}, "
               f"buy-and-hold {max(v.drawdown for v in hold):.2%}")
+        for label, values in (("strategy", strategy), ("buy-and-hold", hold)):
+            print(f"{label} maximum drawdown recovery: {recovery_report(values)}")
+    deposits = {trading_days[-1]: Decimal("4000")} if trading_days else {}
+    for label, orders in (("strategy", records), ("buy-and-hold", buy_and_hold(records, initial))):
+        funded = daily_values(rows, trading_days, orders, initial, deposits=deposits)
+        if funded:
+            end = funded[-1]
+            total_invested = initial.cash + sum(day.deposit for day in funded)
+            profit = end.assets - total_invested
+            return_on_contributions = profit / total_invested
+            time_weighted_return = end.nav - 1  # 期初净值为1，后续净值已剔除入金影响。
+            print(f"{label} after close deposit {end.deposit:.2f}: cash {end.cash:.2f}, "
+                  f"assets {end.assets:.2f}, NAV {end.nav:.6f}, drawdown {end.drawdown:.2%}")
+            print(f"{label}: invested {total_invested:.2f}, profit {profit:.2f}, "
+                  f"return on contributions {return_on_contributions:.2%}, "
+                  f"time-weighted return {time_weighted_return:.2%}")
+    if len(trading_days) >= 2:
+        deposit_purchase_example(rows, trading_days, {trading_days[-2]: Decimal("4000")})
 
 
 if __name__ == "__main__":
