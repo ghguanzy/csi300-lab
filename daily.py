@@ -6,10 +6,11 @@ from itertools import pairwise
 from dataclasses import dataclass
 
 from account import Account
-from simulation import Period, Record
+from simulation import Period, Record, with_adjusted_signals
 
 
-def monthly_periods(rows: list[dict[str, str]], trading_days: list[date]) -> list[Period]:
+def monthly_periods(rows: list[dict[str, str]], trading_days: list[date], *,
+                    dividends: list[tuple[str, Decimal]] | None = None) -> list[Period]:
     """trading_days 是独立日历中本次核对区间内的开市日，含首尾。"""
     if any(first >= second for first, second in pairwise(trading_days)):
         raise ValueError("Calendar dates must be unique and in ascending order.")
@@ -38,6 +39,14 @@ def monthly_periods(rows: list[dict[str, str]], trading_days: list[date]) -> lis
                 execution_date=execution_date,
                 execution_price=Decimal(prices[execution_date]["open"]),
             ))
+    if dividends:
+        # 除息系数需要紧邻除息日的前一交易日原始收盘价。
+        event_dates = {date.fromisoformat(day) for day, _ in dividends}
+        for previous, current in pairwise(trading_days):
+            if current in event_dates and previous not in prices:
+                raise ValueError(f"Missing pre-dividend close: {previous}")
+        closes = [(row["date"], row["close"]) for row in rows]
+        return with_adjusted_signals(periods, closes, dividends)
     return periods
 
 

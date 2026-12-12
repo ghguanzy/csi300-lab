@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from account import Account
+from dividend_window import dividend_window_example
 from returns import deposit_xirr
 from daily import daily_values, monthly_periods, recovery_report
 from simulation import Period, buy_and_hold, rebalance, simulate
@@ -206,6 +207,7 @@ def main() -> None:
                   f"annualized XIRR {annual_text} ({(end.day - funded[0].day).days} calendar days)")
     if len(trading_days) >= 2:
         deposit_purchase_example(rows, trading_days, {trading_days[-2]: Decimal("4000")})
+    dividend_window_example()
 
 
 if __name__ == "__main__":

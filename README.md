@@ -28,8 +28,7 @@ Set-Location -LiteralPath 'D:\Backup\Documents\ChatGPT\其他\csi300-lab'
 - `main.py`：按月份逐次读取数据，并打印信号和独立账户示例。
 - `account.py`：记录现金、ETF份额，计算市值与总资产，按指定价格记账。
 - `simulation.py`：按时间顺序计算信号，以后续价格调仓，记录费用和账户状态，并生成买入持有基准。
-- `test_account.py`：核对交易前后资产守恒、价格变动及资金和份额约束。
-- `test_simulation.py`：核对无信号、后续价格成交、费用、整手约束及时间顺序。
+- `tests/`：账户记账、日线日历、收益率及策略模拟的测试。
 - `data/sample_monthly.csv`：课堂虚构月末价格、信号日期、后续成交日期及成交价格，不是真实行情。
 
 ## 固定教学规则

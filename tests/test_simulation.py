@@ -17,6 +17,33 @@ def sample_periods(last_price: str = "10.20") -> list[Period]:
 
 
 class SimulationTests(unittest.TestCase):
+    def test_signal_inside_window_execution_outside(self) -> None:
+        periods = sample_periods()
+        account = Account(D("10000"))
+        # 3月31日已经知道信号，但4月1日才能成交。
+        march = simulate(periods, account, end_date=date(2026, 3, 31))
+        self.assertEqual(march, simulate(periods[:2], account))
+        april = simulate(periods, account, start_date=date(2026, 4, 1), end_date=date(2026, 4, 1))
+        self.assertEqual(len(april), 1)
+        self.assertEqual(april[0].share_change, D("100"))
+        with self.assertRaises(ValueError):
+            simulate(periods, account, start_date=date(2026, 4, 1), end_date=date(2026, 3, 31))
+
+    def test_warm_up_uses_prices_without_carrying_early_trades(self) -> None:
+        periods = sample_periods()
+        periods.append(Period(date(2026, 4, 30), D("11"), date(2026, 5, 6), D("10")))
+        initial = Account(D("10000"))
+        start = date(2026, 5, 6)
+        records = simulate(periods, initial, start_date=start)
+        self.assertEqual(len(records), 1)
+        first = records[0]
+        self.assertEqual(first.period.execution_date, start)
+        self.assertEqual((first.weight, first.share_change, first.account.cash),
+                         (D("0.60"), D("600"), D("3998.20")))
+        baseline = buy_and_hold(records, initial)
+        self.assertEqual((baseline[0].period.execution_date, baseline[0].share_change),
+                         (start, D("900")))
+
     def test_dividend_survives_sale_then_moves_to_cash_once(self) -> None:
         initial = Account(cash=D("2000"), shares=D("1000"), dividend_receivable=D("123"))
         sold, change, fee = rebalance(initial, D("4.800"), D("0.60"))
